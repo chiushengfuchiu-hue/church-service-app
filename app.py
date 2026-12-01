@@ -850,6 +850,40 @@ def render_invite_card_and_link_panel(
         st.info(f"填入系統網址後，將自動產生「{clean_title}」專屬的活動卡片超連結（目前參數：{card_url}）。")
 
 
+    st.markdown("#### 💬 LINE 互動卡片分享")
+    try:
+        default_liff = str(st.secrets.get("line_liff_id", "")).strip()
+    except Exception:
+        default_liff = ""
+    liff_id = st.text_input("LIFF ID（可在 Secrets 設定 line_liff_id）", value=default_liff, key=f"{state_prefix}_liff").strip()
+    # Use current saved activity data rather than stale generated PNG metadata.
+    current = next((f for f in st.session_state.db.get("forms", []) if f.get("form_id") == form_id), None)
+    if not current or not current.get("active", True):
+        st.warning("活動已停用或不存在，無法分享。")
+        return
+    import re
+    try:
+        parsed = urllib.parse.urlsplit(custom_base)
+        valid_base = parsed.scheme == "https" and bool(parsed.hostname) and not parsed.query and not parsed.fragment and not parsed.username and not parsed.password
+    except ValueError:
+        valid_base = False
+    if not valid_base or not re.fullmatch(r"[0-9]+-[A-Za-z0-9_-]+", liff_id):
+        st.info("請填入有效的 HTTPS 系統網址及 LIFF ID，即可產生分享入口。")
+        return
+    # Never include an invitation code in the public sharing service URL.
+    public_url = build_event_card_url(custom_base, form_id)
+    subtitle = str(current.get("subtitle") or "活動報名").strip() or "活動報名"
+    description = "歡迎弟兄姊妹一起參與，請點選下方按鈕查看場次及報名項目。"
+    if current.get("visibility") == "INVITE_CODE":
+        description += " 本活動需輸入邀請碼。"
+        st.caption("邀請碼不會放入 LINE 分享網址，請另行提供給受邀者。")
+    params = urllib.parse.urlencode({"mode":"service", "title":str(current.get("title") or clean_title)[:120], "sub":subtitle[:120], "desc":description, "url":public_url, "btn":"立即報名"})
+    share_url = f"https://liff.line.me/{liff_id}?{params}"
+    st.link_button("分享到 LINE（開啟互動卡片）", share_url)
+    st.caption("手機可直接開啟；電腦可複製下方網址傳給自己，再用手機選擇分享群組。")
+    st.code(share_url, language=None)
+
+
 
 # ==========================================
 # 5. 頂部導覽與分頁架構
