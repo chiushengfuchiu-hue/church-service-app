@@ -8,6 +8,7 @@ from typing import Dict, List, Tuple
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 import streamlit as st
+import streamlit.components.v1 as components
 
 try:
     import gspread
@@ -607,6 +608,8 @@ def export_png_bytes(df: pd.DataFrame, title: str, subtitle: str) -> bytes:
     draw = ImageDraw.Draw(img)
 
     font_paths = [
+        "NotoSansTC-Bold.ttf",
+        "NotoSansTC-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/System/Library/Fonts/PingFang.ttc",
@@ -966,6 +969,28 @@ with tab_front:
             st.info("此活動尚未排定任何場次，請洽管理員於「後台管理」新增場次。")
         else:
             # 1. 純自行輸入姓名 + 已報名人員快速點選
+            st.markdown("<div id='registration-name-anchor'></div>", unsafe_allow_html=True)
+            if st.session_state.pop(f"scroll_to_name_{fid}", False):
+                flash_msg = st.session_state.pop(f"flash_msg_{fid}", "")
+                flash_type = st.session_state.pop(f"flash_type_{fid}", "success")
+                if flash_msg:
+                    if flash_type == "warning":
+                        st.warning(flash_msg)
+                    else:
+                        st.success(flash_msg)
+                components.html(
+                    """
+                    <script>
+                    setTimeout(function() {
+                        const anchor = window.parent.document.getElementById('registration-name-anchor');
+                        if (anchor) {
+                            anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }
+                    }, 120);
+                    </script>
+                    """,
+                    height=0,
+                )
             st.markdown("### 1. 輸入您的姓名")
             existing_names = sorted(
                 {
@@ -1254,9 +1279,12 @@ with tab_front:
                             del st.session_state[k]
 
                     if rejected_full:
-                        st.warning(f"已更新報名，但以下項目剛額滿未能加入：{'、'.join(rejected_full)}")
+                        st.session_state[f"flash_type_{fid}"] = "warning"
+                        st.session_state[f"flash_msg_{fid}"] = f"已更新報名，但以下項目剛額滿未能加入：{'、'.join(rejected_full)}"
                     else:
-                        st.success(f"已為 {active_user} 儲存並更新報名資料！")
+                        st.session_state[f"flash_type_{fid}"] = "success"
+                        st.session_state[f"flash_msg_{fid}"] = f"已為 {active_user} 儲存並更新報名資料！"
+                    st.session_state[f"scroll_to_name_{fid}"] = True
                     st.rerun()
 
 
