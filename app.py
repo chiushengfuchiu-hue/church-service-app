@@ -1,5 +1,6 @@
 import datetime
 import io
+import html
 import json
 import os
 import urllib.parse
@@ -836,12 +837,10 @@ def render_invite_card_and_link_panel(
 
     st.markdown("#### 🔗 活動卡片超連結")
     default_base = get_configured_app_url()
-    custom_base = st.text_input(
-        "系統網址（若尚未在 secrets 設定 app_url，可在此填入您的 Streamlit 網址）",
-        value=default_base,
-        placeholder="例如：https://your-app.streamlit.app",
-        key=f"{state_prefix}_base_url",
-    ).strip()
+    custom_base = default_base
+    if not custom_base:
+        st.warning("請管理者在 Streamlit Secrets 設定 app_url。")
+        return
     card_url = build_event_card_url(custom_base, form_id, invite_code)
     if custom_base:
         st.markdown(f"**活動卡片超連結：** [{clean_title}]({card_url})")
@@ -850,12 +849,14 @@ def render_invite_card_and_link_panel(
         st.info(f"填入系統網址後，將自動產生「{clean_title}」專屬的活動卡片超連結（目前參數：{card_url}）。")
 
 
+    if not st.session_state.get("admin_unlocked", False):
+        return
     st.markdown("#### 💬 LINE 互動卡片分享")
     try:
         default_liff = str(st.secrets.get("line_liff_id", "")).strip()
     except Exception:
         default_liff = ""
-    liff_id = st.text_input("LIFF ID（可在 Secrets 設定 line_liff_id）", value=default_liff, key=f"{state_prefix}_liff").strip()
+    liff_id = default_liff
     # Use current saved activity data rather than stale generated PNG metadata.
     current = next((f for f in st.session_state.db.get("forms", []) if f.get("form_id") == form_id), None)
     if not current or not current.get("active", True):
@@ -868,7 +869,7 @@ def render_invite_card_and_link_panel(
     except ValueError:
         valid_base = False
     if not valid_base or not re.fullmatch(r"[0-9]+-[A-Za-z0-9_-]+", liff_id):
-        st.info("請填入有效的 HTTPS 系統網址及 LIFF ID，即可產生分享入口。")
+        st.info("請管理者檢查 Secrets 的 app_url 與 line_liff_id 設定。")
         return
     # Never include an invitation code in the public sharing service URL.
     public_url = build_event_card_url(custom_base, form_id)
@@ -879,9 +880,18 @@ def render_invite_card_and_link_panel(
         st.caption("邀請碼不會放入 LINE 分享網址，請另行提供給受邀者。")
     params = urllib.parse.urlencode({"mode":"service", "title":str(current.get("title") or clean_title)[:120], "sub":subtitle[:120], "desc":description, "url":public_url, "btn":"立即報名"})
     share_url = f"https://liff.line.me/{liff_id}?{params}"
-    st.link_button("分享到 LINE（開啟互動卡片）", share_url)
-    st.caption("手機可直接開啟；電腦可複製下方網址傳給自己，再用手機選擇分享群組。")
-    st.code(share_url, language=None)
+    safe_url = html.escape(share_url, quote=True)
+    st.markdown(
+        f'<a href="{safe_url}" target="_self" style="display:block;background:#06a84e;'
+        'color:white;text-align:center;padding:14px;border-radius:10px;'
+        'font-weight:700;text-decoration:none;">分享到 LINE 群組（直接開啟）</a>',
+        unsafe_allow_html=True,
+    )
+    with st.expander("若無法直接開啟／電腦分享備用方式"):
+        st.link_button("在新視窗開啟 LINE 分享", share_url)
+        st.caption("也可使用下方複製圖示，將網址傳到自己的 LINE，再從手機 LINE 點開。")
+        st.code(share_url, language=None)
+
 
 
 
@@ -1406,7 +1416,7 @@ with tab_admin:
                             ),
                         }
                         st.success(f"已建立新活動專案：{nf_title.strip()}")
-        if st.session_state.get('latest_created_invite_bundle'):
+        if chosen_proj == '＋ 建立新活動專案' and st.session_state.get('latest_created_invite_bundle'):
             _b_info = st.session_state['latest_created_invite_bundle']
             st.divider()
             st.markdown('### 🖼️ 新建活動邀請卡與超連結')
@@ -1417,7 +1427,7 @@ with tab_admin:
                 invite_code=_b_info['invite_code'],
                 state_prefix='created_proj_bundle',
             )
-        else:
+        elif chosen_proj != "＋ 建立新活動專案":
             sel_idx = project_options.index(chosen_proj)
             target_form = all_forms[sel_idx] if 0 <= sel_idx < len(all_forms) else all_forms[0]
             tfid = target_form["form_id"]
